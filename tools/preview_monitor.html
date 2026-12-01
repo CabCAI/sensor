@@ -1,0 +1,68 @@
+﻿<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>preview-monitor</title>
+<style>html,body{margin:0;background:#04070a}iframe{border:0;width:390px;height:844px;display:block}</style></head>
+<body>
+<iframe id="f" src="../index.html?tab=monitor"></iframe>
+<img src="/__slow" style="display:none" alt="">
+<script>
+  var f = document.getElementById('f'), t0 = Date.now();
+  (function wait(){
+    var W = null;
+    try { W = f.contentWindow; } catch(e){}
+    if (W && W.App && W.App.CLASSES) { inject(W, W.document); return; }
+    if (Date.now() - t0 < 8000) return setTimeout(wait, 80);
+  })();
+
+  function inject(W, D){
+    setTimeout(function(){
+      try {
+        W.App.setModel({ meta: { acc: 0.943, trainedAt: Date.now() } });
+        D.getElementById('statusLine').textContent = '已采集 171 条 · 8/8 类已达标';
+        var probs = [0.01,0.03,0.02,0.00,0.02,0.86,0.05,0.01];
+        var COLORS = ['#ff4d4f','#ff7a45','#ffb347','#ff4d4f','#7c8ca3','#34d399','#fbbf24','#ff4d4f'];
+        var box = D.getElementById('bars'); box.innerHTML = '';
+        W.App.CLASSES.forEach(function(c,i){
+          var row = document.createElement('div');
+          row.className = 'bar-row';
+          row.innerHTML = '<span class="lb"></span><span class="bar-track"><span class="bar-fill" style="background:'+COLORS[i]+'"></span></span><span class="vl"></span>';
+          row.querySelector('.lb').textContent = c.label;
+          row.querySelector('.bar-fill').style.width = (probs[i]*100).toFixed(1)+'%';
+          row.querySelector('.vl').textContent = (probs[i]*100).toFixed(0)+'%';
+          box.appendChild(row);
+        });
+        D.getElementById('stateBox').dataset.k = 'walk';
+        D.getElementById('stateIcon').textContent = '🚶';
+        D.getElementById('stateName').textContent = '手持 · 步行';
+        D.getElementById('stateHint').textContent = '置信度 86%  ·  跌倒概率 1%';
+        D.getElementById('tagModel').textContent = '模型：14:02:11';
+        D.getElementById('tagRate').textContent = '采样：49.8 Hz';
+        D.getElementById('monBtn').textContent = '停止监测';
+        D.getElementById('monBtn').classList.add('danger');
+        D.getElementById('liveNow').textContent = 'Ax 1 Ay -2 Az 11';
+        drawLive(D.getElementById('liveCanvas'));
+        document.title = 'injected';
+      } catch(e){ document.title = 'ERR ' + e.message; }
+    }, 1500);
+  }
+
+  function drawLive(cv){
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    var w = cv.clientWidth || 340, h = 86;
+    cv.width = w*dpr; cv.height = h*dpr; cv.style.height = h+'px';
+    var ctx = cv.getContext('2d'); ctx.scale(dpr,dpr);
+    ctx.fillStyle = '#080d13'; ctx.fillRect(0,0,w,h);
+    var cols = ['#4da3ff','#34d399','#fbbf24'];
+    for (var ch=0; ch<3; ch++){
+      ctx.strokeStyle = cols[ch]; ctx.lineWidth = 1.4; ctx.beginPath();
+      for (var i=0;i<200;i++){
+        var t=i/50;
+        var v=(ch===0?1.6:ch===1?1.1:9.2)*Math.sin(2*Math.PI*1.9*t+ch);
+        var x=i/199*(w-4)+2, y=h/2-v*2.2;
+        if(i===0)ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      }
+      ctx.stroke();
+    }
+  }
+</script>
+</body></html>
+

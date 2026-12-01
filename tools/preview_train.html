@@ -1,0 +1,37 @@
+﻿<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>preview-train</title>
+<style>html,body{margin:0;background:#04070a}iframe{border:0;width:390px;height:844px;display:block}</style></head>
+<body>
+<iframe id="f" src="../index.html?tab=train"></iframe>
+<img src="/__slow" style="display:none" alt="">
+<script>
+  var f = document.getElementById('f'), t0 = Date.now();
+  (function wait(){
+    var W = null;
+    try { W = f.contentWindow; } catch(e){}
+    if (W && W.App && W.App.train && W.App.train.renderResult) { inject(W, W.document); return; }
+    if (Date.now() - t0 < 8000) return setTimeout(wait, 80);
+  })();
+  function inject(W, D){
+    setTimeout(function(){
+      try {
+        var counts = [20,22,21,20,23,24,20,21];
+        W.App.setModel({ meta: { acc: 0.943, trainedAt: Date.now() } });
+        W.App.train.renderResult({ meta: {
+          trainedAt: Date.now(), acc: 0.943, nTrain: 3104, nTest: 776,
+          skippedFall: 0, ms: 380,
+          conf: [[19,0,0,0,0,0,0,0],[0,17,0,0,0,0,0,0],[0,0,20,0,0,0,0,0],[1,0,0,14,1,0,0,0],
+                 [0,0,0,0,14,0,0,0],[0,0,0,0,0,20,0,0],[0,0,0,0,0,0,20,0],[2,0,0,0,3,0,0,14]]
+        }});
+        W.App.train.renderReadiness(counts);
+        D.getElementById('trainBtn').textContent = '重新拟合';
+        D.getElementById('trainBar').style.width = '100%';
+        var sum = counts.reduce(function(a,b){return a+b;},0);
+        D.getElementById('statusLine').textContent = '已采集 ' + sum + ' 条 · 8/8 类已达标';
+        document.title = 'injected';
+      } catch(e){ document.title = 'ERR ' + e.message; }
+    }, 1500);
+  }
+</script>
+</body></html>
+

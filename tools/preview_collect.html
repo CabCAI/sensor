@@ -1,0 +1,46 @@
+﻿<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>preview-collect</title>
+<style>html,body{margin:0;background:#04070a}iframe{border:0;width:390px;height:844px;display:block}</style></head>
+<body>
+<iframe id="f" src="../index.html?tab=collect"></iframe>
+<img src="/__slow" style="display:none" alt="">
+<script>
+  var COUNTS = [20,22,21,20,23,24,20,21];
+  var f = document.getElementById('f'), t0 = Date.now();
+  (function wait(){
+    var W = null; try { W = f.contentWindow; } catch(e){}
+    if (W && W.App && W.App.CLASSES) { inject(W, W.document); return; }
+    if (Date.now() - t0 < 8000) return setTimeout(wait, 80);
+  })();
+  function inject(W, D){
+    setTimeout(function(){
+      try {
+        W.App.setModel({ meta: { acc: 0.943, trainedAt: Date.now() } });
+        W.App.collect.renderCounts(COUNTS);
+        W.App.train.renderReadiness(COUNTS);
+        var sum = COUNTS.reduce(function(a,b){return a+b;},0);
+        D.getElementById('statusLine').textContent = '已采集 ' + sum + ' 条 · 8/8 类已达标';
+        D.getElementById('totalCount').textContent = sum + ' 条';
+        D.getElementById('previewCard').style.display = '';
+        D.getElementById('previewLabel').textContent = '手持 · 步行 · 15.0 s';
+        drawWave(D.getElementById('previewCanvas'));
+        document.title = 'injected';
+      } catch(e){ document.title = 'ERR ' + e.message; }
+    }, 1500);
+  }
+  function drawWave(cv){
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    var w = cv.clientWidth || 340, h = 88;
+    cv.width = w*dpr; cv.height = h*dpr; cv.style.height = h+'px';
+    var ctx = cv.getContext('2d'); ctx.scale(dpr,dpr);
+    ctx.fillStyle = '#080d13'; ctx.fillRect(0,0,w,h);
+    var pts = [], n = 750, lo = 6, hi = 22;
+    for (var i=0;i<n;i++){ var t=i/50; pts.push(9.81 + 2.4*Math.sin(2*Math.PI*1.9*t) + 0.7*Math.sin(4*Math.PI*1.9*t+1)); }
+    ctx.strokeStyle = '#4da3ff'; ctx.lineWidth = 1.4; ctx.beginPath();
+    for (i=0;i<n;i++){ var x=i/(n-1)*(w-4)+2, y=h-2-(pts[i]-lo)/(hi-lo)*(h-4); if(i===0)ctx.moveTo(x,y); else ctx.lineTo(x,y); }
+    ctx.stroke();
+    ctx.fillStyle = '#4a5b70'; ctx.font = '10px sans-serif';
+    ctx.fillText('加速度模长  峰值 ' + Math.max.apply(null, pts).toFixed(1) + ' m/s²', 6, 12);
+  }
+</script>
+</body></html>

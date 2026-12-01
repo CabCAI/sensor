@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>selftest</title>
+<style>
+  body{background:#0b1016;color:#dbe6f2;font:13px/1.5 -apple-system,"Microsoft YaHei",sans-serif;margin:0;display:flex;gap:12px;padding:10px}
+  pre{white-space:pre-wrap;background:#111a24;padding:12px;border-radius:10px;border:1px solid #223041;flex:1;margin:0;max-height:820px;overflow:auto}
+  iframe{width:390px;height:844px;border:0;border-radius:14px;background:#070a0f}
+  .ok{color:#2dd4bf}.bad{color:#ff6b6b}
+</style>
+</head>
+<body>
+<iframe id="f" src="../index.html"></iframe>
+<pre id="out">running…</pre>
+<img src="/__slow" alt="" style="display:none">
+
+<script>
+/* 端到端自检：用 iframe 驱动真实的 index.html，
+   造 8 类 × 20 条合成录制 -> 写进 IndexedDB -> 走真实训练流程 -> 读取结果。
+   仅用于开发验证，不参与线上功能。 */
+(function () {
+  var out = document.getElementById('out');
+  var frame = document.getElementById('f');
+  var W = frame.contentWindow;
+
+  function log(s, cls) {
+    var span = document.createElement('span');
+    if (cls) span.className = cls;
+    span.textContent = s + '\n';
+    out.appendChild(span);
+  }
+  function sendReport(obj) {
+    try { fetch('/__report?d=' + encodeURIComponent(JSON.stringify(obj))).catch(function () {}); } catch (e) {}
+  }
+  function waitFor(fn, ms) {
+    var t0 = Date.now();
+    return new Promise(function (res, rej) {
+      (function loop() {
+        var v = null;
+        try { v = fn(); } catch (e) { v = null; }
+        if (v) return res(true);
+        if (Date.now() - t0 > ms) return rej(new Error('timeout'));
+        setTimeout(loop, 80);
+      })();
+    });
+  }
+
+  // ---- 合成手机 IMU ----
+  function synth(cls, seed) {
+    var s = seed;
+    function rnd() { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; }
+    function gauss() { return (rnd() + rnd() + rnd() + rnd() - 2) * 1.2; }
+    var N = 750, place = cls < 4 ? 'hand' : 'pocket', kind = cls % 4;
+    var gv = place === 'hand' ? [0.05, 0.15, 0.98] : [0.10, 0.97, 0.20];
+    var buf = new Float32Array(N * 6);
+    var f = kind === 1 ? 1.7 + rnd() * 0.5 : kind === 2 ? 2.7 + rnd() * 0.7 : 0;
+    var amp = kind === 1 ? 2.5 + rnd() * 1.5 : kind === 2 ? 7 + rnd() * 3 : 0.15;
+    var gamp = kind === 1 ? 28 + rnd() * 20 : kind === 2 ? 80 + rnd() * 60 : 2;
+    var ph = rnd() * 6.28, fallAt = kind === 3 ? 300 + ((rnd() * 200) | 0) : -1;
+    for (var t = 0; t < N; t++) {
+      var tt = t / 50;
+      var ax = gv[0] * 9.81 + gauss() * 0.25, ay = gv[1] * 9.81 + gauss() * 0.25, az = gv[2] * 9.81 + gauss() * 0.25;
+      var gx = gauss() * 1.5, gy = gauss() * 1.5, gz = gauss() * 1.5;
+      if (kind === 1 || kind === 2) {
+        var w = 2 * Math.PI * f * tt + ph, s1 = Math.sin(w), s2 = Math.sin(2 * w + 0.7);
+        ax += amp * s1 * 0.8; ay += amp * s2 * 0.6; az += amp * (0.9 * s1 + 0.35 * s2);
+        gx += gamp * s1; gy += gamp * 0.6 * s2; gz += gamp * 0.4 * s1;
+      }
+      if (kind === 3 && t >= fallAt - 40) {
+        var rel = t - fallAt;
+        if (rel < -20) { var k = (rel + 40) / 20; ax *= 1 - 0.8 * k; ay *= 1 - 0.8 * k; az *= 1 - 0.8 * k; }
+        else if (rel < 0) { ax *= 0.2; ay *= 0.2; az *= 0.2; gx += 120; gy -= 90; gz += 60; }
+        else if (rel < 12) {
+          var k2 = 1 - rel / 12;
+          ax += 18 * k2 * (place === 'hand' ? 1 : -0.6); ay += -14 * k2; az += 26 * k2;
+          gx += 260 * k2; gy -= 180 * k2; gz += 140 * k2;
+        } else {
+          ax = (place === 'hand' ? 1.2 : 8.5) + gauss() * 0.15;
+          ay = (place === 'hand' ? -9.0 : 4.0) + gauss() * 0.15;
+          az = (place === 'hand' ? 3.5 : 3.0) + gauss() * 0.15;
+          gx = gauss() * 1.2; gy = gauss() * 1.2; gz = gauss() * 1.2;
+        }
+      }
+      var o = t * 6;
+      buf[o] = ax; buf[o + 1] = ay; buf[o + 2] = az;
+      buf[o + 3] = gx; buf[o + 4] = gy; buf[o + 5] = gz;
+    }
+    return buf;
+  }
+
+  var q = new URLSearchParams(location.search);
+  var doSeed = q.get('seed') !== '0';
+  var doClear = q.get('clear') === '1';
+  var report = [];
+
+  waitFor(function () { return W.App && W.DB && W.App.train && W.document.getElementById('counts').children.length === 8; }, 15000)
+    .then(function () {
+      log('app booted (真实 index.html)', 'ok');
+      sendReport({ stage: 'boot' });
+      if (doClear) return W.DB.clearAll().then(function () { return W.App.refreshCounts(); });
+    })
+    .then(function () {
+      if (!doSeed) return null;
+      var t0 = Date.now();
+      var chain = Promise.resolve();
+      for (var c = 0; c < 8; c++) {
+        for (var r = 0; r < 20; r++) {
+          (function (cls, seed) {
+            chain = chain.then(function () {
+              return W.DB.addRecording({
+                cls: cls, kind: ['static', 'walk', 'run', 'fall'][cls % 4],
+                place: cls < 4 ? 'hand' : 'pocket', fs: 50,
+                samples: synth(cls, 1000 + cls * 100 + r)
+              });
+            });
+          })(c, r);
+        }
+      }
+      return chain
+        .then(function () { return W.App.refreshCounts(); })
+        .then(function (counts) {
+          var countsArr = Array.prototype.slice.call(counts || []);
+          log('seeded 160 recordings in ' + (Date.now() - t0) + ' ms', 'ok');
+          log('counts = [' + countsArr.join(',') + ']');
+          var rows = W.document.querySelectorAll('#counts .count-row');
+          log('DOM 计数行 = ' + rows.length + '，首行 = ' + (rows[0] ? rows[0].textContent.trim() : 'null'));
+          sendReport({ stage: 'seeded', ms: Date.now() - t0, counts: countsArr.join(',') });
+          report.push('counts=' + countsArr.join(','));
+        });
+    })
+    .then(function () {
+      var t0 = Date.now();
+      return W.App.train.trainNow(true)
+        .then(function () { return waitFor(function () { return W.App.model && W.App.model.meta; }, 120000); })
+        .then(function () {
+          var m = W.App.model.meta;
+          log('trained in ' + (Date.now() - t0) + ' ms（含评估）', 'ok');
+          log('accuracy = ' + (m.acc * 100).toFixed(2) + '%  train=' + m.nTrain + ' test=' + m.nTest + '  skippedFall=' + m.skippedFall);
+          var per = [];
+          for (var i = 0; i < 8; i++) {
+            var tot = 0, ok = 0;
+            for (var j = 0; j < 8; j++) { tot += m.conf[i][j]; if (i === j) ok += m.conf[i][j]; }
+            per.push((tot ? ok / tot * 100 : 0).toFixed(0) + '%');
+          }
+          log('per-class recall: ' + per.join(' '));
+          var cm = W.document.getElementById('confusion');
+          log('混淆矩阵渲染: ' + (cm && cm.querySelectorAll('tr').length) + ' 行');
+          log('训练结果卡显示: ' + (W.document.getElementById('resultCard').style.display !== 'none'));
+          sendReport({ stage: 'trained', acc: m.acc, nTrain: m.nTrain, nTest: m.nTest, ms: m.ms, skipped: m.skippedFall, recall: per.join(',') });
+          report.push('acc=' + (m.acc * 100).toFixed(2));
+          report.push('recall=' + per.join(','));
+        });
+    })
+    .then(function () {
+      log('DONE');
+      sendReport({ stage: 'done' });
+      document.title = 'SELFTEST ' + report.join(' | ');
+    })
+    .catch(function (e) {
+      log('ERROR: ' + (e && e.message), 'bad');
+      sendReport({ stage: 'error', msg: e && e.message });
+      document.title = 'SELFTEST ERROR ' + (e && e.message);
+    });
+})();
+</script>
+</body>
+</html>

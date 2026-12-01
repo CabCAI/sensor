@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#070a0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="用手机 IMU 采集运动状态、在浏览器里训练、实时识别与跌倒报警">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>Drop Sensor · 跌倒监测</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">⤓</div>
+      <div class="brandtext">
+        <div class="t1">Drop Sensor</div>
+        <div class="t2" id="statusLine">正在初始化…</div>
+      </div>
+    </div>
+    <span class="pill" id="pillModel"><i></i><span id="pillModelText">未训练</span></span>
+  </header>
+
+  <main class="main" id="main">
+
+    <!-- ================= 采集 ================= -->
+    <section class="view active" id="view-collect">
+      <div class="card">
+        <div class="cardtitle">1. 选择要采集的动作</div>
+        <div class="seg" id="placeSeg">
+          <button data-place="hand" class="active">手持手机</button>
+          <button data-place="pocket">放进口袋</button>
+        </div>
+        <div class="stategrid" id="stateGrid">
+          <button data-state="static" class="active">静止</button>
+          <button data-state="walk">步行</button>
+          <button data-state="run">跑步</button>
+          <button data-state="fall">跌倒</button>
+        </div>
+        <p class="hint" id="collectHint">每次录制 15 秒，50 Hz 采样。点“开始录制”后有 3 秒准备时间。</p>
+      </div>
+
+      <div class="card">
+        <button class="btn primary big" id="recBtn">开始录制</button>
+        <div class="recinfo">
+          <span id="recState">准备就绪</span>
+          <span id="recSub">每次 15 秒</span>
+        </div>
+        <div class="progress"><div class="bar" id="recBar"></div></div>
+      </div>
+
+      <div class="card">
+        <div class="cardtitle">2. 各类已采集 <span class="muted" id="totalCount">0 条</span></div>
+        <div class="counts" id="counts"></div>
+        <p class="hint">每类 ≥ <b>20 条</b> 才能拟合。点某一行可快速切换到该动作。</p>
+      </div>
+
+      <div class="card" id="previewCard" style="display:none">
+        <div class="cardtitle">最近一次录制 <span class="muted" id="previewLabel"></span></div>
+        <canvas id="previewCanvas" height="88"></canvas>
+      </div>
+    </section>
+
+    <!-- ================= 训练 ================= -->
+    <section class="view" id="view-train">
+      <div class="card">
+        <div class="cardtitle">3. 拟合模型</div>
+        <div class="trainstat" id="trainStat">还没有数据</div>
+        <div class="progress"><div class="bar" id="trainBar"></div></div>
+        <button class="btn primary big" id="trainBtn" disabled>开始拟合</button>
+        <label class="frow switchrow" style="margin-top:8px">
+          <span>采集新数据后自动重新拟合</span>
+          <input type="checkbox" id="autoChk" checked>
+        </label>
+        <p class="hint">拟合在手机本地完成（随机森林，几十毫秒到几秒），数据不会上传。</p>
+      </div>
+
+      <div class="card" id="resultCard" style="display:none">
+        <div class="cardtitle">最近一次结果 <span class="muted" id="resultTime"></span></div>
+        <div class="metrics" id="metrics"></div>
+        <div class="cmwrap"><table class="cm" id="confusion"></table></div>
+        <p class="hint">混淆矩阵：行是真实动作，列是预测结果，对角线越深越好。</p>
+      </div>
+    </section>
+
+    <!-- ================= 监测 ================= -->
+    <section class="view" id="view-monitor">
+      <div class="hero" id="stateBox" data-k="none">
+        <div class="hero-icon" id="stateIcon">⏸</div>
+        <div class="hero-name" id="stateName">未开始</div>
+        <div class="hero-sub" id="stateHint">先采集并拟合模型，再开始监测</div>
+      </div>
+
+      <div class="bars" id="bars"></div>
+
+      <div class="actions">
+        <button class="btn primary big" id="monBtn">开始监测</button>
+      </div>
+
+      <div class="tags">
+        <span class="tag" id="tagModel">模型：—</span>
+        <span class="tag" id="tagRate">采样：—</span>
+      </div>
+
+      <div class="chartcard">
+        <div class="chart-title">
+          <span>实时加速度 <b style="color:#4da3ff">Ax</b> <b style="color:#34d399">Ay</b> <b style="color:#fbbf24">Az</b></span>
+          <span id="liveNow">—</span>
+        </div>
+        <canvas id="liveCanvas" height="86"></canvas>
+      </div>
+
+      <p class="footnote">
+        识别结果每 160 ms 更新一次，做过平滑；报告跌倒需要连续多帧命中，避免抖动误报。
+      </p>
+    </section>
+
+    <!-- ================= 设置 ================= -->
+    <section class="view" id="view-settings">
+      <div class="card">
+        <div class="cardtitle">跌落判定</div>
+        <div class="frow col">
+          <div class="frow-head"><span>跌倒概率阈值</span><b id="fallThrVal">0.60</b></div>
+          <input type="range" id="fallThr" min="30" max="90" value="60">
+        </div>
+        <div class="frow col">
+          <div class="frow-head"><span>连续命中帧数</span><b id="needHitsVal">3</b></div>
+          <input type="range" id="needHits" min="1" max="8" value="3">
+        </div>
+        <div class="frow col">
+          <div class="frow-head"><span>报警确认倒计时</span><b id="alarmSecVal">15 秒</b></div>
+          <input type="range" id="alarmSec" min="5" max="30" value="15">
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="cardtitle">数据管理</div>
+        <p class="hint">数据只存在这台设备的浏览器里。换手机或清缓存前请先备份。</p>
+        <div class="row">
+          <button class="btn" id="exportBtn" style="flex:1">导出备份</button>
+          <button class="btn" id="importBtn" style="flex:1">导入备份</button>
+          <input type="file" id="importFile" accept=".json,application/json" style="display:none">
+        </div>
+        <button class="btn danger wide" id="clearBtn" style="margin-top:10px">清空全部数据</button>
+      </div>
+
+      <div class="card">
+        <div class="cardtitle">关于</div>
+        <ul class="tips">
+          <li>采样：手机 IMU，插值到 50 Hz；窗口 64 点（1.28 秒）</li>
+          <li>模型：42 维特征 + 随机森林（48 棵），手机本地训练</li>
+          <li>类别：手持/口袋 × 静止/步行/跑步/跌倒</li>
+          <li>运动传感器只在 <b>https://</b> 或 <b>localhost</b> 下可用</li>
+        </ul>
+      </div>
+    </section>
+
+  </main>
+
+  <nav class="tabbar" id="tabbar">
+    <button class="tab active" data-tab="collect"><span class="ti">✚</span><span>采集</span></button>
+    <button class="tab" data-tab="train"><span class="ti">◈</span><span>拟合</span></button>
+    <button class="tab" data-tab="monitor"><span class="ti">◎</span><span>监测</span></button>
+    <button class="tab" data-tab="settings"><span class="ti">⚙</span><span>设置</span></button>
+  </nav>
+</div>
+
+<!-- 跌倒报警 -->
+<div class="overlay" id="overlay">
+  <div class="alarm-inner">
+    <div class="alarm-icon">🚨</div>
+    <div class="alarm-title">检测到跌倒</div>
+    <div class="alarm-sub" id="alarmSub">请确认状态</div>
+    <div class="alarm-count" id="alarmCount">15</div>
+    <button class="btn primary big" id="btnImOk">我没事，取消报警</button>
+    <button class="btn danger big" id="btnHelp">需要帮助</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="js/features.js"></script>
+<script src="js/dataset.js"></script>
+<script src="js/rf.js"></script>
+<script src="js/db.js"></script>
+<script src="js/sensor.js"></script>
+<script src="js/collect.js"></script>
+<script src="js/train.js"></script>
+<script src="js/monitor.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
